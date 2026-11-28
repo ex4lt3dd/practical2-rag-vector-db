@@ -1,0 +1,61 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull qwen2.5:1.5b"]
+    restart: "no"
+
+  api:
+    build: ./app
+    depends_on:
+      - qdrant
+      - ollama
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_URL: http://ollama:11434
+      LLM_MODEL: qwen2.5:1.5b
+      COLLECTION: docs
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+      - fastembed_cache:/root/.cache
+    command: uvicorn api:app --host 0.0.0.0 --port 8000
+
+  # Разовая задача: docker compose run --rm ingest
+  ingest:
+    build: ./app
+    profiles: ["ingest"]
+    depends_on:
+      - qdrant
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      COLLECTION: docs
+      DOCS_DIR: /data/docs
+    volumes:
+      - ./data:/data
+      - fastembed_cache:/root/.cache
+    command: python ingest.py
+
+volumes:
+  qdrant_data:
+  ollama_data:
+  fastembed_cache:
+
