@@ -3,7 +3,7 @@ import os, re, time, uuid, pathlib
 import httpx
 from pypdf import PdfReader
 from qdrant_client import models
-from common import client, COLLECTION, ensure_collection, dense_model, sparse_model, to_sparse
+from common import client, COLLECTION, ensure_collection, dense_model, bm25_document, tokenize
 
 DOCS_DIR = pathlib.Path(os.getenv("DOCS_DIR", "/data/docs"))
 CHUNK, OVERLAP = 800, 100
@@ -58,11 +58,12 @@ def main():
         return
     texts = [c["text"] for c in chunks]
     dense = list(dense_model().embed(texts))
-    sparse = list(sparse_model().embed(texts))
+    average_length = sum(len(tokenize(c["text"])) for c in chunks) / len(chunks)
+    sparse = [bm25_document(c["text"], average_length) for c in chunks]
     points = [
         models.PointStruct(
             id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'{c["source"]}#{c["chunk_id"]}')),  # идемпотентно: повторный запуск не дублирует
-            vector={"dense": d.tolist(), "bm25": to_sparse(s)},
+            vector={"dense": d.tolist(), "bm25": s},
             payload=c,
         )
         for c, d, s in zip(chunks, dense, sparse)
